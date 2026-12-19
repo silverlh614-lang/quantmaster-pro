@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PaperAccountLedger } from '../../../src/types/paperAccount.js';
 import { createPaperAccount } from './paperAccount.js';
 import { legacyStrategyLedger, strategyTestSnapshot } from './paperStrategyFixtures.js';
-const mocks = vi.hoisted(() => ({ load: vi.fn(), save: vi.fn() }));
+const mocks = vi.hoisted(() => ({ load: vi.fn(), save: vi.fn(), saveBooks: vi.fn() }));
 vi.mock('../../persistence/paperAccountRepo.js', () => ({ loadPaperAccount: mocks.load, savePaperAccount: mocks.save }));
+vi.mock('../../persistence/paperCompetitionRepo.js', () => ({ loadCompetition: () => null, saveCompetition: mocks.saveBooks }));
 import { captureVirtualAccount, changeVirtualAccountWeight, readVirtualAccount, startVirtualAccount, pauseVirtualAccountBuys, virtualAccountHoldings } from './paperAccountRuntime.js';
 
 beforeEach(() => { vi.resetAllMocks(); mocks.load.mockReturnValue(null); });
@@ -24,8 +25,10 @@ describe('virtual account runtime', () => {
     const logger = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       expect(() => captureVirtualAccount(legacyStrategyLedger(), strategyTestSnapshot())).not.toThrow();
+      expect(mocks.saveBooks).not.toHaveBeenCalled();
       expect(readVirtualAccount().error).toContain('disk full'); expect(account.lastSnapshotAt).toBeNull(); expect(logger).toHaveBeenCalled();
       captureVirtualAccount(legacyStrategyLedger(), strategyTestSnapshot());
+      expect(mocks.saveBooks).toHaveBeenCalledOnce();
       expect(readVirtualAccount().error).toBeUndefined();
     } finally { logger.mockRestore(); }
   });
