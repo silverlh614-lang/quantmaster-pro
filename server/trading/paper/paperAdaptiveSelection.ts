@@ -119,7 +119,7 @@ function matureRows(experiments: PaperExperiment[], cutoffAt: string, excluded =
   return rows;
 }
 
-function stats(rows: Row[], rule: PaperAdaptiveRule): PaperAdaptiveStats {
+function stats(rows: Row[], rule: PaperAdaptiveRule, recent = false): PaperAdaptiveStats {
   const index = horizons.indexOf(rule.horizon);
   const selected: Row[] = [];
   const cuts = ruleCuts(rule);
@@ -146,6 +146,8 @@ function stats(rows: Row[], rule: PaperAdaptiveRule): PaperAdaptiveStats {
   const daily = [...dates.values()].map(value => ({ net: mean(value.net), excess: mean(value.excess) }));
   return { sampleCount: selected.length, dateCount: dates.size,
     symbolCount: new Set(selected.map(row => row.experiment.symbol)).size, experimentIds: selected.map(row => row.experiment.id),
+    // matureRows is chronological. Only the already matured outcome of this horizon enters a cell.
+    ...(recent && daily.length >= 5 ? { recentFiveNetPct: mean(daily.slice(-5).map(item => item.net)) } : {}),
     meanNetReturnPct: daily.length ? mean(daily.map(item => item.net)) : null,
     meanDailyExcessPct: daily.length ? mean(daily.map(item => item.excess)) : null };
 }
@@ -161,7 +163,7 @@ const rank = (a: PaperAdaptiveCandidate, b: PaperAdaptiveCandidate) => score(b) 
 
 function candidate(rule: PaperAdaptiveRule, train: Row[], test: Row[], previous: PaperAdaptiveState | undefined,
   training = rule.invention ? structuredClone(rule.invention.training) : stats(train, rule)): PaperAdaptiveCandidate {
-  const validation = stats(test, rule);
+  const validation = stats(test, rule, true);
   const retained = previous?.candidates.some(item => item.active && adaptiveRuleId(item.rule) === adaptiveRuleId(rule));
   const hasTrainingOutcomes = train.some(row => row.returns[horizons.indexOf(rule.horizon)] !== undefined);
   const rejectedValidation = !sufficient(training) && sufficientValidation(validation)

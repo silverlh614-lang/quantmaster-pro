@@ -58,7 +58,19 @@ export interface PaperAccountPosition {
   /** KIS last reported a trading halt: valued at the last traded price, sold only after the halt lifts. */
   halted?: boolean;
 }
+export interface PaperCompetitionRow {
+  id: 'A' | 'B' | 'C' | 'D' | 'E'; label: string; returnPct: number | null; maxDrawdownPct: number;
+  equity: number | null; stale: boolean; closed: number; open: number; winRatePct: number | null;
+  profitFactor: number | null; pausedUntil: string | null; skipped: number; reason: string | null;
+}
+export interface PaperCompetitionView {
+  startedAt: string; lastSnapshotAt: string | null; initialCash: number; weightPct: number;
+  rows: PaperCompetitionRow[]; ruleLabel: string | null; recentFiveNetPct: number | null;
+  trainingDates: number; validationDates: number; exitLabel: string; learnedEntries: number;
+}
 export interface PaperAccountView {
+  competition?: PaperCompetitionView;
+  competitionError?: string;
   account: PaperAccountLedger | null; asOf: string; error?: string;
   cash: number | null; realizedPnl: number | null; unrealizedPnl: number | null;
   equity: number | null; returnPct: number | null; positions: PaperAccountPosition[];

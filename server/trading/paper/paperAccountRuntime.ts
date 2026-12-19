@@ -6,16 +6,19 @@ import type { PaperStrategyLedger } from '../../../src/types/paperStrategy.js';
 import { loadPaperAccount, savePaperAccount } from '../../persistence/paperAccountRepo.js';
 import { accountBalances, accountNeedsSave, advancePaperAccount, buildPaperAccountView, createPaperAccount } from './paperAccount.js';
 import { paperHaltedSymbols } from './paperTradingHalts.js';
+import { captureCompetition, readCompetition, competitionHoldings, initializeCompetition } from './paperCompetitionRuntime.js';
 
 let lastError: string | undefined;
 export function readVirtualAccount(now = new Date()) {
-  return buildPaperAccountView(loadPaperAccount(), now.toISOString(), lastError, paperHaltedSymbols());
+  return { ...buildPaperAccountView(loadPaperAccount(), now.toISOString(), lastError, paperHaltedSymbols()),
+    ...readCompetition(now.toISOString()) };
 }
 export function startVirtualAccount(config: PaperAccountConfig, now = new Date()) {
   if (loadPaperAccount()) throw new Error('VIRTUAL_ACCOUNT_EXISTS: 이미 시작한 계좌가 있습니다.');
   if (config.includeExploration) throw new Error('가상 계좌는 검증 신호만 운용합니다. 탐색은 별도 1주 연구에서 계속됩니다.');
   const account = createPaperAccount(config, now.toISOString(), randomUUID());
   savePaperAccount(account); lastError = undefined;
+  initializeCompetition(now);
   return buildPaperAccountView(account, now.toISOString());
 }
 export function pauseVirtualAccountBuys(id: string, paused: boolean, now = new Date()) {
@@ -46,6 +49,7 @@ export function captureVirtualAccount(strategy: PaperStrategyLedger, snapshot: P
     if (!account) return;
     const next = advancePaperAccount(account, strategy, snapshot);
     if (accountNeedsSave(account, next)) savePaperAccount(next);
+    captureCompetition(next, strategy, snapshot);
     lastError = undefined;
   } catch (error) {
     lastError = `가상 계좌 처리 실패: ${error instanceof Error ? error.message : String(error)}`;
@@ -55,7 +59,8 @@ export function captureVirtualAccount(strategy: PaperStrategyLedger, snapshot: P
 export function virtualAccountHoldings(): Array<{ symbol: string; name: string }> {
   try {
     const account = loadPaperAccount();
-    return account ? [...accountBalances(account).buys.values()].map(({ symbol, name }) => ({ symbol, name })) : [];
+    const original = account ? [...accountBalances(account).buys.values()].map(({ symbol, name }) => ({ symbol, name })) : [];
+    return [...new Map([...original, ...competitionHoldings()].map(item => [item.symbol, item])).values()];
   } catch (error) {
     lastError = `가상 계좌 보유 조회 실패: ${error instanceof Error ? error.message : String(error)}`;
     console.error('[VirtualAccount]', lastError);

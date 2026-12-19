@@ -12,6 +12,8 @@ export interface PaperAdaptiveRule {
   invention?: PaperIndicatorInvention;
 }
 export interface PaperAdaptiveStats {
+  /** Equal weight per completed validation entry date, using the same market/news cells. */
+  recentFiveNetPct?: number;
   sampleCount: number; dateCount: number; symbolCount: number;
   /** Fresh evaluations may retain IDs; persisted evidence stores their sorted SHA-256 fingerprint. */
   experimentIds?: string[]; experimentIdsDigest?: string;

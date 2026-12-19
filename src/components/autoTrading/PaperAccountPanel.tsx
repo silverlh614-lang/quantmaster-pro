@@ -107,6 +107,35 @@ export function PaperAccountRecords({ view }: { view: PaperAccountView }) {
     </details>
   </div>;
 }
+function Competition({ view }: { view: PaperAccountView }) {
+  const data = view.competition;
+  if (view.competitionError) return <p role="alert" className="text-sm text-amber-300">{view.competitionError}</p>;
+  if (!data) return null;
+  return <section className="space-y-3 border-t border-sky-500/20 pt-4" aria-label="경쟁 가상계좌">
+    <div className="flex flex-wrap items-baseline justify-between gap-1">
+      <h4 className="font-semibold">경쟁 가상계좌 5개</h4>
+      <span className="text-xs text-slate-400">{data.lastSnapshotAt ? '최근 관측 ' + stamp(data.lastSnapshotAt) : '첫 관측 대기'}</span>
+    </div>
+    <p className="text-xs text-slate-400">{stamp(data.startedAt)}부터 각각 {money(data.initialCash)}으로 시작 · 종목당 {data.weightPct}% · 동일한 검증 신호 사용 · 실주문 없음</p>
+    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+      {data.rows.map(row => <article key={row.id} className="space-y-2 rounded-lg border border-slate-600/50 p-3 text-xs">
+        <div className="font-semibold text-sky-300">{row.id} · {row.label}</div>
+        <div className="text-lg font-semibold tabular-nums">{pct(row.returnPct)}</div>
+        <div>{money(row.equity)}{row.stale && <span className="text-amber-300"> · 이전 시세</span>}</div>
+        <div>최대 낙폭 {pct(row.maxDrawdownPct)}</div>
+        <div>보유 {row.open} · 청산 {row.closed} · 보호로 보류 {row.skipped}</div>
+        <div>승률 {row.winRatePct === null ? '—' : pct(row.winRatePct)} · 이익/손실 {row.profitFactor?.toFixed(2) ?? '—'}</div>
+        {row.reason && <p className="text-amber-300">{row.reason}</p>}
+      </article>)}
+    </div>
+    <div className="space-y-1 text-xs leading-relaxed text-slate-300">
+      <p>매수 규칙 · {data.ruleLabel ?? '검증 신호 대기'} · 최근 검증 5일 {pct(data.recentFiveNetPct)}</p>
+      <p>규칙별 매도 · {data.exitLabel} · 학습 {data.trainingDates}일 / 검증 {data.validationDates}일 · D 적용 {data.learnedEntries}건</p>
+      <p className="text-slate-400">B·E는 최근 검증 성과가 음수이거나 5일 자료가 부족하면 신규 매수를 쉽니다. C·E는 실현손익 반영 자산이 고점에서 7% 하락하면 다섯 번째 거래일에 매수를 재개합니다. 보유 종목의 매도는 계속합니다.</p>
+    </div>
+  </section>;
+}
+
 export function PaperAccountPanel() {
   const client = useQueryClient();
   const query = useQuery({ queryKey: key, queryFn: paperExperimentApi.getAccount, refetchInterval: 15_000, retry: false });
@@ -123,6 +152,7 @@ export function PaperAccountPanel() {
     <div className="flex justify-between"><h3 className="font-semibold">가상 계좌 운용 · 실주문 없음</h3><button type="button" onClick={() => { void query.refetch(); }}>계좌 새로고침</button></div>
     <p className="text-xs text-slate-400">신호 검증용 1주 거래와 별도로 현금·보유 비중을 반영합니다. 현재가 기반 전량 가상 체결이며 호가 잔량·부분 체결·D+2 결제는 재현하지 않습니다. 매도 대금은 즉시 재사용합니다.</p>
     {query.isPending && <p role="status">계좌 조회 중…</p>}
+    {query.data && <Competition view={query.data} />}
     {(query.error || start.error || pause.error || reweight.error || query.data?.error) && <p role="alert" className="workspace-alert">{query.error?.message ?? start.error?.message ?? pause.error?.message ?? reweight.error?.message ?? query.data?.error}</p>}
     {query.isSuccess && !account && !query.data?.error && <form className="space-y-3" onSubmit={event => {
       event.preventDefault(); start.mutate({ initialCash: Number(cash), maxPositionPct: Number(weight), includeExploration: false });

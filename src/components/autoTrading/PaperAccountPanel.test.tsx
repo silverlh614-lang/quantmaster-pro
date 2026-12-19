@@ -20,6 +20,19 @@ beforeEach(() => { vi.resetAllMocks(); client = new QueryClient({ defaultOptions
 afterEach(() => { cleanup(); client.clear(); });
 const mount = () => render(<QueryClientProvider client={client}><PaperAccountPanel /></QueryClientProvider>);
 describe('virtual account screen', () => {
+  it('renders comparison status, stale valuations and the frozen exit fallback', async () => {
+    const view = started();
+    view.competition = { startedAt: empty.asOf, lastSnapshotAt: null, initialCash: 10000000, weightPct: 10,
+      ruleLabel: '평균 회귀', recentFiveNetPct: -1.1, trainingDates: 2, validationDates: 4, exitLabel: '표본 부족 · 기존 매도 유지',
+      learnedEntries: 0, rows: [{ id: 'E', label: '통합 + 보호', equity: 9750000, returnPct: -2.5, maxDrawdownPct: 3,
+        closed: 0, open: 1, winRatePct: null, profitFactor: null, skipped: 2, reason: '최근 검증 5일 순수익률 음수', pausedUntil: null, stale: true }] };
+    mocks.get.mockResolvedValue(view); mount();
+    const panel = await screen.findByRole('region', { name: '경쟁 가상계좌' });
+    expect(panel.textContent).toContain('학습 2일 / 검증 4일');
+    expect(panel.textContent).toContain('이전 시세');
+    expect(panel.textContent).toContain('-2.50%');
+    expect(panel.textContent).toContain('최근 검증 5일 순수익률 음수');
+  });
   it('separates past policy selection returns from subsequent account fills', () => {
     const view = started();
     const stats = { sampleCount: 20, dateCount: 5, symbolCount: 4, experimentIdsDigest: 'a'.repeat(64), meanNetReturnPct: 99, meanDailyExcessPct: 1 };

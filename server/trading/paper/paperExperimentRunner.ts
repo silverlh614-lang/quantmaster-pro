@@ -15,6 +15,7 @@ import { advancePaperStrategy, loadPaperStrategyState, readPaperStrategyView } f
 import { getArchivedPaperBarCheck, refreshPaperResearch, getPaperResearchView } from './paperResearchRuntime.js';
 import { readPaperPriceMonitor } from './paperPriceMonitor.js';
 import { paperScanIntervalMs } from './paperScanCadence.js';
+import { competitionHoldings } from './paperCompetitionRuntime.js';
 import { runPaperHolidayResearch } from './paperHolidayResearch.js';
 
 let running: Promise<PaperScanResult> | null = null;
@@ -33,6 +34,7 @@ async function scan(): Promise<PaperScanResult> {
   const strategy = loadPaperStrategyState();
   if (strategy.ledger) runPaperStorageMaintenance(ledger, strategy.ledger, new Date(startedAt), isPaperMarketOpen(new Date(startedAt)));
   const openSymbols = [...new Set([
+    ...competitionHoldings().map(item => item.symbol),
     ...ledger.experiments.filter((item) => item.status === 'OPEN').map((item) => item.symbol),
     ...(strategy.ledger?.trades ?? []).filter((item) => item.status === 'OPEN'
       || item.exitResearch && !item.exitResearch.completedAt).map((item) => item.symbol),

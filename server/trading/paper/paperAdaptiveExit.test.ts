@@ -11,6 +11,10 @@ import { legacyStrategyLedger } from './paperStrategyFixtures.js';
 import { advancePaperExitResearch, freezePaperExitPolicy, initializePaperExitResearch,
   PAPER_EXIT_PROFILES, selectPaperExitLearning } from './paperAdaptiveExit.js';
 import { assertPaperAdaptiveExit } from './paperAdaptiveExitValidation.js';
+import { advanceCompetition, startCompetition, learnEntryExit } from './paperCompetition.js';
+import { accountSignalFixture } from './paperAccountFixtures.js';
+import { createPaperAccount } from './paperAccount.js';
+import { signalRuleKey } from '../../../src/utils/paperTradeReview.js';
 
 const base = legacyStrategyLedger().trades[0];
 function trade(date = '2026-09-18', symbol = '005930'): PaperStrategyTrade {
@@ -68,6 +72,32 @@ function learnedTrades(): PaperStrategyTrade[] {
 }
 
 describe('observed exit policies', () => {
+  it('freezes the entry-specific learned sale in D/E and never rewrites the source strategy', () => {
+    const { snapshot, strategy, trade: current } = accountSignalFixture();
+    const history = learnedTrades(), rule = current.entryDecision.adaptiveEvidence!.candidate.rule;
+    for (const t of history) t.entryDecision.explorationEvidence!.candidate.rule = structuredClone(rule);
+    const key = signalRuleKey(rule);
+    expect(learnEntryExit(history, key, '2026-07-03T01:00:00Z').selectedProfileId).toBeNull();
+    expect(learnEntryExit(history, key + 'other', snapshot.asOf).completedTradeCount).toBe(0);
+    strategy.trades.push(...history);
+    const original = structuredClone(current);
+    const account = createPaperAccount({ initialCash: 10000, maxPositionPct: 20, includeExploration: false }, snapshot.asOf, 'origin');
+    const first = advanceCompetition(startCompetition(account, snapshot.asOf), account, strategy, snapshot);
+    expect(first.books.D.managed[current.id].exitPolicy?.profile.id).toBe('RESPONSIVE');
+    assertPaperAdaptiveExit(first.books.D.managed[current.id], snapshot.asOf);
+    const jump = quote(current, '2026-09-18T01:00:30Z', 40);
+    jump.quoteOnly = true; jump.observations[0].dailyCloses = [];
+    const unconfirmed = advanceCompetition(first, account, strategy, jump);
+    expect(unconfirmed.books.D.ledger.orders).toHaveLength(1);
+    const falling = quote(current, '2026-09-18T01:01:00Z', 96);
+    falling.quoteOnly = true;
+    const next = advanceCompetition(first, account, strategy, falling);
+    expect(next.books.A.ledger.orders).toHaveLength(1);
+    expect(next.books.D.ledger.orders[1]?.fill?.quote.price).toBe(96);
+    expect(next.books.E.ledger.orders[1]?.fill?.quote.price).toBe(96);
+    expect(next.books.D.managed).toEqual({});
+    expect(current).toEqual(original);
+  });
   it('uses price-only peaks for trailing exits without consuming missing signal features', () => {
     const value = trade();
     value.exitResearch!.signalFailureCount = 3;

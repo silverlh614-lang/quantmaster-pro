@@ -18,7 +18,7 @@ const timestamp = z.string().datetime({ offset: true });
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const feature = z.enum(Object.keys(PAPER_FEATURES) as [PaperFeatureKey, ...PaperFeatureKey[]]);
 const horizon = z.union([z.literal(1), z.literal(3), z.literal(5)]);
-const stats = z.object({ sampleCount: count, dateCount: count, symbolCount: count,
+const stats = z.object({ sampleCount: count, dateCount: count, symbolCount: count, recentFiveNetPct: finite.optional(),
   experimentIds: z.array(z.string().refine(value => value.trim().length > 0)).optional(),
   experimentIdsDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   meanNetReturnPct: finite.nullable(), meanDailyExcessPct: finite.nullable() }).refine(value => {

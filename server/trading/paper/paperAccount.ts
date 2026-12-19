@@ -125,7 +125,8 @@ function completeOrder(order: PaperAccountOrder, quote: PaperAccountQuote, at: s
   order.status = 'FILLED'; order.statusReason = '관측 현재가에 슬리피지·비용을 반영한 가상 체결'; order.updatedAt = at;
 }
 /** One synchronous transition is persisted atomically. No provider or broker calls, no historic fills. */
-export function advancePaperAccount(current: PaperAccountLedger, strategy: PaperStrategyLedger, snapshot: PaperSnapshot): PaperAccountLedger {
+export function advancePaperAccount(current: PaperAccountLedger, strategy: PaperStrategyLedger, snapshot: PaperSnapshot,
+  afterExits?: (settled: PaperAccountLedger) => string | null): PaperAccountLedger {
   const now = Date.parse(snapshot.asOf);
   if (!Number.isFinite(now) || now < Date.parse(current.startedAt) || current.lastSnapshotAt && now <= Date.parse(current.lastSnapshotAt)) return current;
   const account = structuredClone(current);
@@ -148,6 +149,8 @@ export function advancePaperAccount(current: PaperAccountLedger, strategy: Paper
     }
   }
   // Full scans run one at a time and stamp new signals with their own time, so this watermark never skips one.
+  // The independent comparison accounts can pause entries only after this batch's sales have settled.
+  const entryPause = afterExits?.(account);
   const handledThrough = Date.parse(account.skippedSignals?.through ?? '');
   const entries = strategy.trades.filter(trade => trade.strategyVersion === 'adaptive-features-v1'
     && Date.parse(trade.entryAt) >= Date.parse(account.startedAt) && Date.parse(trade.entryAt) <= now
@@ -159,7 +162,7 @@ export function advancePaperAccount(current: PaperAccountLedger, strategy: Paper
     const order = orderFor(trade, 'BUY', snapshot);
     account.orders.push(order); orders.set(order.id, order);
     if (selection) order.selectionId = selection.id;
-    let refusal = account.buyPaused ? '계좌 신규 매수 일시정지' : ruleRefusal;
+    let refusal = account.buyPaused ? '계좌 신규 매수 일시정지' : entryPause || ruleRefusal;
     if (trade.entrySnapshotId !== snapshot.id || trade.status !== 'OPEN') {
       order.status = 'EXPIRED'; order.statusReason = '신호 발생 시점 처리 누락 · 과거 가격 소급 체결 금지'; continue;
     }

@@ -87,7 +87,7 @@ function entryDecision(snapshot: PaperSnapshot, observation: PaperObservation, a
   return adaptiveEntryDecision(snapshot, observation, adaptive);
 }
 
-function closeDecision(trade: PaperStrategyTrade, snapshot: PaperSnapshot, ledger: PaperStrategyLedger, observed?: PaperObservation): PaperStrategyDecision {
+export function closeDecision(trade: PaperStrategyTrade, snapshot: PaperSnapshot, ledger: PaperStrategyLedger, observed?: PaperObservation): PaperStrategyDecision {
   // Prices after a KIS re-basing (병합·분할 등) are read on the entry basis; an unconfirmed jump carries no price.
   const observation = paperTradeObservation(trade, observed, snapshot.asOf);
   const evidence = trade.entryDecision.evidence;

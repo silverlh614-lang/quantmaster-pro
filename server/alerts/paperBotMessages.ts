@@ -98,7 +98,16 @@ function protectionLines(view: PaperExperimentView, account: PaperAccountView | 
 
 /** Autonomous research and live strategy evidence; the archived study goes in its own message so neither crowds out the other. */
 export function formatPaperResearch(view: PaperExperimentView, now = new Date(), account?: PaperAccountView): string {
-  const lines = ['🔬 <b>Shadow 연구 점검 · 누적 자료 기준</b>', '', ...formatPaperAdaptiveSummary(view, now)];
+  const comparison = account?.competition;
+  const lines = ['🔬 <b>Shadow 연구 점검 · 누적 자료 기준</b>'];
+  if (account?.competitionError) lines.push(escape(account.competitionError));
+  else if (comparison) {
+    lines.push('', '<b>경쟁 가상계좌 · 실주문 없음</b>', '시작 ' + stamp(comparison.startedAt) + ' · 최근 관측 ' + stamp(comparison.lastSnapshotAt),
+      ...comparison.rows.map(row => row.id + ' ' + row.label + ' ' + pct(row.returnPct) + (row.stale ? ' (이전 시세)' : '')
+        + ' · 낙폭 ' + pct(row.maxDrawdownPct) + ' · 청산 ' + row.closed + '건' + (row.reason ? ' · ' + escape(row.reason) : '')),
+      '규칙별 매도 ' + comparison.exitLabel + ' · 학습 ' + comparison.trainingDates + '일 / 검증 ' + comparison.validationDates + '일');
+  }
+  lines.push('', ...formatPaperAdaptiveSummary(view, now));
   const strategy = view.strategy;
   const strategyAvailable = strategy && !strategy.error && !strategy.lastRun?.error;
   if (strategyAvailable) lines.push('', '<b>전체 전략 이력 · 구전략 포함</b>',
