@@ -45,6 +45,22 @@ describe('AI research proposal lifecycle', () => {
     }
     expect(generateCodexResearch).toHaveBeenCalledOnce();
   });
+  it('recovers an unstructured format failure once without accepting arbitrary envelopes', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const target = path.join(directory, 'paper-program-research.json');
+    fs.writeFileSync(target, JSON.stringify({ version: 1, provider: 'codex', state: 'FAILED', failure: 'INVALID_FORMAT',
+      attemptedAt: asOf, completedAt: asOf, inputDigest: 'a'.repeat(64), message: '형식 검사 실패', proposals: [], seen: [] }));
+    expect(needsPaperProgramRetry(asOf, directory)).toBe(true);
+    const wrapped = JSON.stringify({ proposals: [definition] });
+    expect(parsePaperProgramProposals(wrapped).programs[0].title).toBe(definition.title);
+    expect(() => parsePaperProgramProposals(JSON.stringify({ proposals: [definition], extra: true }))).toThrow();
+    vi.mocked(generateCodexResearch).mockResolvedValueOnce({ raw: 'bad json', model: 'codex-cli/test' });
+    await queuePaperProgramResearch(state(), options());
+    await queuePaperProgramResearch(state(), options());
+    expect(generateCodexResearch).toHaveBeenCalledOnce();
+    expect(needsPaperProgramRetry(asOf, directory)).toBe(false);
+    expect(JSON.parse(fs.readFileSync(target, 'utf8'))).toMatchObject({ structured: true, state: 'FAILED', failure: 'INVALID_FORMAT' });
+  });
   it('keeps only safe error details and retries a failed Codex run on the next KST date', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.mocked(generateCodexResearch).mockRejectedValueOnce(new CodexResearchError('Codex ChatGPT 로그인 확인 필요'));

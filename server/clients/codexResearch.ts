@@ -3,6 +3,27 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PAPER_FEATURES } from '../../src/types/paperObservationFeatures.js';
+import { PAPER_PROGRAM_LIMITS } from '../../src/types/paperIndicatorProgram.js';
+
+// Closed JSON grammar for the same expression tree that QMP independently validates before storage.
+const object = (properties: Record<string, unknown>) => ({
+  type: 'object', properties, required: Object.keys(properties), additionalProperties: false,
+});
+const choices = (...values: string[]) => ({ type: 'string', enum: values });
+const node = { $ref: '#/$defs/node' };
+const text = { type: 'string' };
+const schema = {
+  ...object({ proposals: { type: 'array', minItems: 1, maxItems: PAPER_PROGRAM_LIMITS.dailyProposals,
+    items: object({ title: text, hypothesis: text, interpretation: text, limitation: text, expression: node }) } }),
+  $defs: { node: { anyOf: [
+    object({ op: choices('feature'), key: choices(...Object.keys(PAPER_FEATURES)) }),
+    object({ op: choices('constant'), value: { type: 'number' } }),
+    object({ op: choices('abs', 'negate'), value: node }),
+    object({ op: choices('add', 'subtract', 'multiply', 'divide', 'min', 'max', 'mean'), left: node, right: node }),
+    object({ op: choices('ifPositive'), condition: node, positive: node, otherwise: node }),
+  ] } },
+};
 
 function executable() {
   if (process.platform !== 'win32') return 'codex';
@@ -24,7 +45,7 @@ const allowedEnv = /^(userprofile|home|appdata|localappdata|systemroot|windir|te
 const args = ['exec', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check', '--sandbox', 'read-only',
   '--disable', 'shell_tool', '--disable', 'apps', '--disable', 'plugins', '--disable', 'multi_agent',
   '-c', 'forced_login_method="chatgpt"', '-c', 'web_search="disabled"', '-c', 'model_reasoning_effort="low"',
-  '-c', 'approval_policy="never"', '--color', 'never', '-'];
+  '-c', 'approval_policy="never"', '--color', 'never', '--output-schema', 'schema.json', '--output-last-message', 'answer.json', '-'];
 
 export class CodexResearchError extends Error {}
 export async function generateCodexResearch(prompt: string, signal: AbortSignal): Promise<{ raw: string; model: string }> {
@@ -32,10 +53,12 @@ export async function generateCodexResearch(prompt: string, signal: AbortSignal)
   const bin = executable();
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => allowedEnv.test(key)));
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'qmp-codex-'));
+  const schemaFile = path.join(cwd, 'schema.json'), answerFile = path.join(cwd, 'answer.json');
   try {
+    fs.writeFileSync(schemaFile, JSON.stringify(schema), { flag: 'wx', mode: 0o600 });
     return await new Promise<{ raw: string; model: string }>((resolve, reject) => {
       const child = execFile(bin, args, { env, cwd, signal, windowsHide: true, shell: false, encoding: 'utf8',
-        killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+        killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 }, (error, _stdout, stderr) => {
         // The CLI can echo the entire request on stderr. Never log it or the raw process error.
         if (error) {
           const reason = error.code === 'ENOENT' ? 'Codex CLI 설치 경로 확인 필요'
@@ -45,7 +68,14 @@ export async function generateCodexResearch(prompt: string, signal: AbortSignal)
           return reject(new CodexResearchError(reason));
         }
         const model = /^model: ([\w.-]{1,64})\s*$/m.exec(stderr)?.[1] ?? 'default';
-        resolve({ raw: stdout.trim(), model: 'codex-cli/' + model });
+        try {
+          const stat = fs.lstatSync(answerFile);
+          if (!stat.isFile() || stat.size > 120_000) throw new Error('invalid answer size');
+          const raw = fs.readFileSync(answerFile, 'utf8').trim();
+          resolve({ raw, model: 'codex-cli/' + model });
+        } catch {
+          reject(new CodexResearchError('Codex 응답 파일 확인 필요'));
+        }
       });
       child.stdin?.once('error', () => {
         child.kill('SIGKILL');
@@ -54,8 +84,11 @@ export async function generateCodexResearch(prompt: string, signal: AbortSignal)
       child.stdin?.end(prompt, 'utf8');
     });
   } finally {
-    // Only remove our own empty working directory.
-    try { fs.rmdirSync(cwd); } catch (error) {
+    // Remove only the two private files created for this call, including on timeout.
+    try {
+      for (const file of [answerFile, schemaFile]) fs.rmSync(file, { force: true });
+      fs.rmdirSync(cwd);
+    } catch (error) {
       console.warn('[PaperProgramResearch] 임시 폴더 정리 보류', error instanceof Error ? error.name : 'unknown');
     }
   }
