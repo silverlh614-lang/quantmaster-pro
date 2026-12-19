@@ -58,9 +58,9 @@ function PaperProgramStatus({ state }: { state?: PaperAdaptiveState }) {
     REDUNDANT_OR_CONSTANT: '다른 조건과 중복되거나 값 변화 부족', RANKED_OUT: '학습 검사 완료 · 이번 선발에서 제외' };
   if (!research) return null;
   return <div className="paper-program-research" aria-label="AI 계산법 연구 상태">
-      <h4>AI 계산법 연구</h4><strong>{researchLabels[research.state]}</strong>
+      <h4>AI 계산법 연구 · Codex</h4><strong>{researchLabels[research.state]}</strong>
       <p>{research.message}</p>
-      <p>장외 하루 최대 1회 · 후보 {PAPER_PROGRAM_LIMITS.dailyProposals}개까지 · 새 학습 자료나 검사 결과가 있을 때 작성합니다.</p>
+      <p>장외 Codex 하루 최대 1회 · 후보 {PAPER_PROGRAM_LIMITS.dailyProposals}개까지 · 새 학습 자료나 검사 결과가 생기면 작성하고, 실패한 회차는 다음 날 재시도합니다.</p>
       {research.attemptedAt && <p>마지막 시도 {new Date(research.attemptedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })} KST</p>}
       <p>작성한 후보는 다음 일일 평가에서 선발합니다. 최대 2개 탐색 규칙에 연결된 뒤 새 관측과 진입 조건을 통과하면 가상 매수가 가능하며, 기존 거래의 계산법은 유지됩니다.</p>
       {!!research.proposals.length && <details><summary>최근 AI 후보 {research.proposals.length}개와 적용 상태</summary>

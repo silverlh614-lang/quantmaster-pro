@@ -3,8 +3,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-vi.mock('../../clients/geminiClient.js', () => ({ callGeminiText: vi.fn(() => { throw new Error('Tests must inject the generator'); }) }));
-import { parsePaperProgramProposals, paperProgramResearchPrompt, queuePaperProgramResearch, readPaperProgramProposals, readPaperProgramResearch } from './paperProgramResearch.js';
+vi.mock('../../clients/codexResearch.js', async (load) => ({
+  ...await load<typeof import('../../clients/codexResearch.js')>(), generateCodexResearch: vi.fn(),
+}));
+import { CodexResearchError, generateCodexResearch } from '../../clients/codexResearch.js';
+import { needsPaperProgramRetry, parsePaperProgramProposals, paperProgramResearchPrompt, queuePaperProgramResearch, readPaperProgramProposals, readPaperProgramResearch } from './paperProgramResearch.js';
 import { selectPaperAdaptiveState } from './paperAdaptiveSelection.js';
 import { matureAdaptiveSamples } from './paperAdaptiveFixtures.js';
 
@@ -13,12 +16,59 @@ const definition = { title: '가격 힘 대비 거래량', hypothesis: '거래�
   limitation: '하락 중 거래량 증가를 구분하지 못할 수 있습니다.', expression: { op: 'subtract', left: { op: 'feature', key: 'volumeRatio20' }, right: { op: 'abs', value: { op: 'feature', key: 'rsi14' } } } };
 const response = JSON.stringify([definition]);
 let directory: string;
-beforeEach(() => { directory = fs.mkdtempSync(path.join(os.tmpdir(), 'qmp-program-test-')); });
+beforeEach(() => { vi.mocked(generateCodexResearch).mockReset(); directory = fs.mkdtempSync(path.join(os.tmpdir(), 'qmp-program-test-')); });
 afterEach(() => { fs.rmSync(directory, { recursive: true, force: true }); vi.restoreAllMocks(); });
 const state = () => selectPaperAdaptiveState(undefined, matureAdaptiveSamples(), asOf);
 const options = () => ({ directory, asOf, marketOpen: false, now: () => '2026-09-18T08:00:10.000Z' });
 
 describe('AI research proposal lifecycle', () => {
+  it('replaces one failed legacy provider attempt with Codex, persisting the engine and keeping the day claimed', async () => {
+    const target = path.join(directory, 'paper-program-research.json');
+    const legacy = { version: 1, attemptedAt: asOf, completedAt: asOf, inputDigest: 'a'.repeat(64), state: 'FAILED',
+      failure: 'NO_RESPONSE', message: '이전 공급자 응답 없음', proposals: [], seen: [] };
+    fs.writeFileSync(target, JSON.stringify(legacy));
+    expect(needsPaperProgramRetry(asOf, directory)).toBe(true);
+    vi.mocked(generateCodexResearch).mockImplementationOnce(async () => {
+      expect(JSON.parse(fs.readFileSync(target, 'utf8'))).toMatchObject({ provider: 'codex', state: 'RUNNING' });
+      return { raw: response, model: 'codex-cli/test' };
+    });
+    await queuePaperProgramResearch(state(), options());
+    await queuePaperProgramResearch(state(), options());
+    expect(generateCodexResearch).toHaveBeenCalledOnce();
+    expect(readPaperProgramProposals(directory)[0]).toMatchObject({ model: 'codex-cli/test', formula: { title: definition.title } });
+    expect(needsPaperProgramRetry(asOf, directory)).toBe(false);
+    expect(needsPaperProgramRetry('2026-09-19T08:00:00Z', directory)).toBe(false);
+    for (const patch of [{ provider: 'codex' }, { state: 'RUNNING' }, { failure: 'INVALID_OUTPUT' }, { state: 'READY' }]) {
+      fs.writeFileSync(target, JSON.stringify({ ...legacy, ...patch }));
+      expect(needsPaperProgramRetry(asOf, directory)).toBe(false);
+      await queuePaperProgramResearch(state(), options());
+    }
+    expect(generateCodexResearch).toHaveBeenCalledOnce();
+  });
+  it('keeps only safe error details and retries a failed Codex run on the next KST date', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(generateCodexResearch).mockRejectedValueOnce(new CodexResearchError('Codex ChatGPT 로그인 확인 필요'));
+    await queuePaperProgramResearch(state(), options());
+    await queuePaperProgramResearch(state(), options());
+    expect(generateCodexResearch).toHaveBeenCalledOnce();
+    expect(readPaperProgramResearch(undefined, directory)).toMatchObject({ failure: 'AI_ERROR', failureDetail: 'Codex ChatGPT 로그인 확인 필요' });
+    expect(needsPaperProgramRetry('2026-09-18T14:59:59Z', directory)).toBe(false);
+    expect(needsPaperProgramRetry('2026-09-18T15:00:00Z', directory)).toBe(true);
+  });
+  it('aborts the background CLI after 120 seconds and blocks retries across a restart that day', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      vi.mocked(generateCodexResearch).mockImplementationOnce(() => new Promise(() => {}));
+      const work = queuePaperProgramResearch(state(), options());
+      const signal = vi.mocked(generateCodexResearch).mock.calls[0][1];
+      expect(signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(120_000); await work;
+      expect(signal.aborted).toBe(true);
+      expect(readPaperProgramResearch(undefined, directory).failure).toBe('TIMEOUT');
+      expect(needsPaperProgramRetry(asOf, directory)).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
   it('accepts strict JSON proposals and rejects oversized or executable outputs', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(parsePaperProgramProposals('```json\n' + response + '\n```')).toMatchObject({ programs: [{ title: definition.title }], rejectedCount: 0 });

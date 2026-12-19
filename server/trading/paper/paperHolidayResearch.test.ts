@@ -2,14 +2,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  refresh: vi.fn(), view: vi.fn(), baseline: vi.fn(), strategy: vi.fn(), maintenance: vi.fn(), queue: vi.fn(),
+  refresh: vi.fn(), view: vi.fn(), baseline: vi.fn(), strategy: vi.fn(), maintenance: vi.fn(), queue: vi.fn(), retry: vi.fn(),
   collect: vi.fn(), index: vi.fn(), advance: vi.fn(), save: vi.fn(),
 }));
 vi.mock('./paperResearchRuntime.js', () => ({ refreshPaperResearch: mocks.refresh, getPaperResearchView: mocks.view }));
 vi.mock('../../persistence/paperExperimentRepo.js', () => ({ loadPaperExperimentLedger: mocks.baseline, savePaperExperimentLedger: mocks.save }));
 vi.mock('../../persistence/paperStorageMaintenance.js', () => ({ runPaperStorageMaintenance: mocks.maintenance }));
 vi.mock('./paperStrategyRuntime.js', () => ({ loadPaperStrategyState: mocks.strategy, advancePaperStrategy: mocks.advance }));
-vi.mock('./paperProgramResearch.js', () => ({ queuePaperProgramResearch: mocks.queue }));
+vi.mock('./paperProgramResearch.js', () => ({ queuePaperProgramResearch: mocks.queue, needsPaperProgramRetry: mocks.retry }));
 vi.mock('./paperExperimentCollector.js', () => ({ collectPaperExperimentSnapshot: mocks.collect }));
 vi.mock('./paperIndexCollection.js', () => ({ refreshPaperIndexSeries: mocks.index }));
 vi.mock('../../persistence/paperStrategyRepo.js', () => ({ savePaperStrategyLedger: mocks.save }));
@@ -81,6 +81,16 @@ describe('holiday research without market collection', () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
+  it('retries failed generation with saved data even when a holiday report is unchanged', async () => {
+    mocks.refresh.mockReturnValue(false);
+    mocks.retry.mockReturnValueOnce(true).mockReturnValue(false);
+    const run = await load();
+    await run(date(sunday));
+    await run(date('2026-10-04T09:00:00+09:00'));
+    expect(mocks.queue).toHaveBeenCalledExactlyOnceWith(mocks.strategy().ledger.adaptive,
+      { asOf: date(sunday).toISOString(), marketOpen: false });
+    for (const call of [mocks.baseline, mocks.maintenance, mocks.collect, mocks.advance, mocks.save]) expect(call).not.toHaveBeenCalled();
+  });
   it('processes newly saved evidence on a later hourly check', async () => {
     mocks.refresh.mockReturnValueOnce(false).mockReturnValueOnce(true);
     const run = await load();

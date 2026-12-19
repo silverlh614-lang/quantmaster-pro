@@ -4,7 +4,7 @@ import { loadPaperExperimentLedger } from '../../persistence/paperExperimentRepo
 import { runPaperStorageMaintenance } from '../../persistence/paperStorageMaintenance.js';
 import { getPaperResearchView, refreshPaperResearch } from './paperResearchRuntime.js';
 import { loadPaperStrategyState } from './paperStrategyRuntime.js';
-import { queuePaperProgramResearch } from './paperProgramResearch.js';
+import { needsPaperProgramRetry, queuePaperProgramResearch } from './paperProgramResearch.js';
 
 let lastAttempt: number | undefined;
 let running: Promise<void> | undefined;
@@ -24,11 +24,10 @@ export function runPaperHolidayResearch(now = new Date()): Promise<void> {
     pendingResearch = pendingResearch || changed;
     const research = getPaperResearchView();
     if (!research || research.error) throw new Error(research?.error ?? '저장 자료 연구 결과를 확인할 수 없습니다.');
-    if (!pendingResearch) return;
-    const baseline = loadPaperExperimentLedger();
+    if (!pendingResearch && !needsPaperProgramRetry(now.toISOString())) return;
     const strategy = loadPaperStrategyState();
     if (!strategy.ledger) throw new Error(strategy.error ?? '전략 기록을 읽을 수 없습니다.');
-    runPaperStorageMaintenance(baseline, strategy.ledger, now, false);
+    if (pendingResearch) runPaperStorageMaintenance(loadPaperExperimentLedger(), strategy.ledger, now, false);
     if (strategy.ledger.adaptive) {
       await queuePaperProgramResearch(strategy.ledger.adaptive, { asOf: now.toISOString(), marketOpen: false });
     }

@@ -75,6 +75,7 @@ it('separates AI authorship, queued calculation checks and prospective performan
   value.programResearch = { state: 'READY', attemptedAt: invention.authorship.generatedAt, completedAt: invention.authorship.generatedAt,
     message: '계산 검사 통과 1개', proposals: [{ id: 'queued', title: '다음 계산 후보', generatedAt: invention.authorship.generatedAt, registered: false, evaluated: false }] };
   const { rerender } = render(<PaperInventionGuide state={value} />);
+  expect(screen.getByText('AI 계산법 연구 · Codex')).toBeTruthy();
   expect(screen.getByText('작성 회차 완료 · 수익성 검증과 별개')).toBeTruthy();
   expect(screen.getByText('계산 검사 통과 · 학습 선발 대기')).toBeTruthy();
   expect(screen.getByText(formula.hypothesis)).toBeTruthy(); expect(screen.getByText(formula.limitation)).toBeTruthy();
